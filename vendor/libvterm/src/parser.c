@@ -1,6 +1,7 @@
 #include "vterm_internal.h"
 
 #include <stdio.h>
+#include <limits.h>
 #include <string.h>
 
 #undef DEBUG_PARSER
@@ -100,6 +101,7 @@ static void string_fragment(VTerm *vt, const char *str, size_t len, bool final)
     case CSI_LEADER:
     case CSI_ARGS:
     case CSI_INTERMED:
+    case CSI_IGNORE:
     case OSC_COMMAND:
     case DCS_COMMAND:
       break;
@@ -118,6 +120,7 @@ size_t vterm_input_write(VTerm *vt, const char *bytes, size_t len)
   case CSI_LEADER:
   case CSI_ARGS:
   case CSI_INTERMED:
+  case CSI_IGNORE:
   case OSC_COMMAND:
   case DCS_COMMAND:
     string_start = NULL;
@@ -222,6 +225,12 @@ size_t vterm_input_write(VTerm *vt, const char *bytes, size_t len)
       if(c >= '0' && c <= '9') {
         if(vt->parser.v.csi.args[vt->parser.v.csi.argi] == CSI_ARG_MISSING)
           vt->parser.v.csi.args[vt->parser.v.csi.argi] = 0;
+        /* Leave headroom for the state's coordinate arithmetic. Discard the
+         * entire sequence, including across input fragments, on overflow. */
+        if(vt->parser.v.csi.args[vt->parser.v.csi.argi] > (INT_MAX / 2 - (c - '0')) / 10) {
+          vt->parser.state = CSI_IGNORE;
+          break;
+        }
         vt->parser.v.csi.args[vt->parser.v.csi.argi] *= 10;
         vt->parser.v.csi.args[vt->parser.v.csi.argi] += c - '0';
         break;
@@ -231,6 +240,10 @@ size_t vterm_input_write(VTerm *vt, const char *bytes, size_t len)
         c = ';';
       }
       if(c == ';') {
+        if(vt->parser.v.csi.argi == CSI_ARGS_MAX - 1) {
+          vt->parser.state = CSI_IGNORE;
+          break;
+        }
         vt->parser.v.csi.argi++;
         vt->parser.v.csi.args[vt->parser.v.csi.argi] = CSI_ARG_MISSING;
         break;
@@ -258,14 +271,20 @@ size_t vterm_input_write(VTerm *vt, const char *bytes, size_t len)
       ENTER_NORMAL_STATE();
       break;
 
+    case CSI_IGNORE:
+      if(c >= 0x40 && c <= 0x7e)
+        ENTER_NORMAL_STATE();
+      break;
+
     case OSC_COMMAND:
       /* Numerical value of command */
       if(c >= '0' && c <= '9') {
         if(vt->parser.v.osc.command == -1)
           vt->parser.v.osc.command = 0;
+        if(vt->parser.v.osc.command > (INT_MAX - (c - '0')) / 10)
+          vt->parser.v.osc.command = INT_MAX;
         else
-          vt->parser.v.osc.command *= 10;
-        vt->parser.v.osc.command += c - '0';
+          vt->parser.v.osc.command = vt->parser.v.osc.command * 10 + c - '0';
         break;
       }
       if(c == ';') {

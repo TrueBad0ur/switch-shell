@@ -192,6 +192,7 @@ struct VTerm
       CSI_LEADER,
       CSI_ARGS,
       CSI_INTERMED,
+      CSI_IGNORE,
       DCS_COMMAND,
       /* below here are the "string states" */
       OSC_COMMAND,

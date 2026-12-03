@@ -2,6 +2,12 @@ Vendored source versions:
 
 - libvterm v0.3.3, https://github.com/neovim/libvterm,
   commit 9d6d2112335080312ef8c36667fa717ded4f7daf (MIT).
+  Local hardening: discard CSI sequences with excess arguments or oversized
+  numeric values (including fragmented input), saturate OSC command numbers,
+  clamp saved cursors and invalid scroll margins after resize, and ignore REP
+  before a printable glyph establishes a positive repeat width.
+  Regression coverage: `tests/terminal_security_test.cpp`, also exercised with
+  AddressSanitizer and UndefinedBehaviorSanitizer on the host.
   `src/encoding/*.inc` generated with `perl -CSD tbl2inc_c.pl <table>`.
 - libssh2 libssh2-1.11.1, https://github.com/libssh2/libssh2,
   commit a312b43325e3383c865a87bb1d26cb52e3292641 (BSD).

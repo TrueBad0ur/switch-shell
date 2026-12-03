@@ -6,6 +6,8 @@ cmake --build build-tests -j2
 ctest --test-dir build-tests -R '^profile$' --output-on-failure
 ctest --test-dir build-tests -R '^profile-sd$' --output-on-failure
 ctest --test-dir build-tests -R '^terminal$' --output-on-failure
+ctest --test-dir build-tests -R '^terminal-security$' --output-on-failure
+ctest --test-dir build-tests -R '^ui-model$' --output-on-failure
 build-tests/ssh-thread-test cancel /tmp
 fixture=$(mktemp -d)
 trap 'kill "${sshd_pid:-}" "${proxy_pid:-}" 2>/dev/null || true; rm -rf "$fixture"' EXIT

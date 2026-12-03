@@ -33,8 +33,8 @@ int main(int argc,char** argv) {
         std::string trustDir=dir+"/multi-trust"; mkdir(trustDir.c_str(),0755);
         Profile other=p; other.host="localhost";
         SSH a,b,files;
-        a.start(p,"test-password","",trustDir,80,24);
-        b.start(other,"test-password","",trustDir,100,30);
+        a.start({p,"test-password","",trustDir,80,24});
+        b.start({other,"test-password","",trustDir,100,30});
         until([&] {
             require(a.state()!=SSH::State::Error,a.message()); require(b.state()!=SSH::State::Error,b.message());
             return a.state()==SSH::State::Trust && b.state()==SSH::State::Trust;
@@ -43,7 +43,7 @@ int main(int argc,char** argv) {
         connected(a); connected(b);
         auto known=read(trustDir+"/known_hosts");
         require(known.find("[127.0.0.1]:2222")!=std::string::npos && known.find("[localhost]:2222")!=std::string::npos,"Concurrent trust save lost a host");
-        files.start(p,"test-password","",trustDir,80,24,SSH::Mode::Files);
+        files.start({p,"test-password","",trustDir,80,24,SSH::Mode::Files});
         connected(a); connected(b); connected(files);
         a.send("printf '\\101\\137\\117\\113\\n'\r"); b.send("printf '\\102\\137\\117\\113\\n'\r");
         std::string first,second;

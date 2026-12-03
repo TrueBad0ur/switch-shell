@@ -26,7 +26,8 @@ on-screen keyboard, and optionally route a connection through an HTTP proxy.
 
 Version 0.2.0 was tested by the project owner on a Switch Lite running Horizon 21.2.0.
 The screenshots show its updated interface. Version 0.2.1 adds clearer clipboard and
-SFTP cancellation feedback.
+SFTP cancellation feedback. Version 0.2.2 hardens terminal parsing and input
+handling, separates UI and network responsibilities, and adds a custom hbmenu icon.
 
 ## Screenshots
 
@@ -241,7 +242,8 @@ Checks cover profile updates under Switch-style rename semantics, rollback and
 recovery, UTF-8 and terminal sequences, unsupported thread detachment, password/RSA
 authentication, encrypted keys, host-key trust/mismatch/rejection, PTY resizing,
 128 KiB transfer integrity, HTTP proxy authentication, and cancellation. Additional checks
-cover wide-character selection, bracketed paste, OpenSSH/Ed25519 keys, concurrent
+cover malformed/fragmented terminal sequences, resize/cursor recovery, UI file-refresh
+transitions and SD-root navigation, rejected oversized input, wide-character selection, bracketed paste, OpenSSH/Ed25519 keys, concurrent
 terminal sessions, binary SFTP roundtrips, no-clobber/overwrite, and cancellation recovery.
 Host tests do not replace testing the NRO on an actual Switch.
 

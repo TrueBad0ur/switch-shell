@@ -35,7 +35,8 @@ int main(int argc, char** argv) {
             p.host = "only-via-proxy.invalid";
             if (mode != "proxy") p.proxyUser = "proxy-user";
         }
-        ssh.start(p,secret,mode == "proxy-failure" ? "wrong" : "proxy-password",dir,80,24);
+        require(!ssh.send("ignored"), "Idle connection accepted input");
+        ssh.start({p,secret,mode == "proxy-failure" ? "wrong" : "proxy-password",dir,80,24});
         if (mode == "cancel") {
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
             auto start = Clock::now(); ssh.stop();
@@ -59,6 +60,7 @@ int main(int argc, char** argv) {
             } else {
                 require(ssh.state() == SSH::State::Connected,"Connect failed: " + ssh.message());
                 if (mode == "known") require(trustPrompts == 0,"Known host prompted again");
+                require(!ssh.send(std::string(1024 * 1024 + 1, 'x')), "Oversized input accepted");
                 std::string output;
                 ssh.send("printf '\\123\\127\\111\\124\\103\\110\\137\\117\\113\\n'\r");
                 until([&] { output += ssh.receive(); return output.find("SWITCH_OK") != std::string::npos; },ssh);
@@ -75,6 +77,7 @@ int main(int argc, char** argv) {
                     until([&] { output += ssh.receive(); return output.find("15601535eca4a38b7e31ad6494861121cb9f84ccf55d4beb6a707d4f7a87813d") != std::string::npos; },ssh);
                 }
                 ssh.stop();
+                require(!ssh.send("ignored"), "Closed connection accepted input");
             }
         }
         std::cout << "PASS " << mode << '\n';
