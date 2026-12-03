@@ -263,7 +263,7 @@ In particular, this project uses the SDL2 API; it does not claim SDL3 compatibil
 | devkitA64 | r30 | [devkitPro](https://devkitpro.org/) |
 | GCC / binutils | 16.1.0 / 2.46.0 | devkitPro packages |
 | libnx | 4.12.0 | [Releases](https://github.com/switchbrew/libnx/releases) |
-| libssh2 | 1.11.1, OpenSSL backend | [Releases](https://github.com/libssh2/libssh2/releases) |
+| libssh2 | 1.11.1 + CVE-2026-66035 fix, OpenSSL backend | [Releases](https://github.com/libssh2/libssh2/releases) |
 | libvterm | 0.3.3 | [Tags](https://github.com/neovim/libvterm/tags) |
 | SDL2 / SDL2_ttf | 2.28.5 / 2.22.0 | devkitPro Switch ports |
 | OpenSSL | 3.5.10 LTS + Switch platform patch | [Release](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10) |
@@ -272,7 +272,8 @@ In particular, this project uses the SDL2 API; it does not claim SDL3 compatibil
 | Mesa | 20.1.0 | devkitPro Switch port |
 
 Full package revisions are recorded in `toolchain.lock` and build metadata.
-Vendored source revisions and the libssh2 patch are documented in
+Vendored source revisions and the applied libssh2 patches (the mbedTLS RSA
+backport and the CVE-2026-66035 ETM overflow fix) are documented in
 [vendor/README.md](vendor/README.md).
 
 ## TODO

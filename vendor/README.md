@@ -19,6 +19,17 @@ Vendored source versions:
   These historical mbedTLS fixes remain in the snapshot; the active build now
   uses the OpenSSL backend, so this code is not used by the application.
   The applied changes are also recorded in `libssh2-mbedtls-rsa.patch`.
+  Security fix: backport of upstream commit 42e33d8 for CVE-2026-66035
+  (GHSA-6c79-444r-wx26), a pre-authentication heap buffer overflow in the
+  Encrypt-then-MAC path of `fullpacket` in `src/transport.c`. A malicious
+  server can send a packet whose `packet_length` is smaller than the cipher
+  block size; the ETM path then copies `blocksize - 1` bytes into a buffer
+  allocated from that tiny length, overflowing the heap during the handshake
+  before authentication. The fix rejects such packets up front (and frees the
+  collected payload) before decrypting the first block. The upstream patch was
+  written against the post-1.11.1 `transport_fullpacket` refactor, so it is
+  adapted to the `fullpacket` function in this snapshot. Recorded in
+  `libssh2-cve-2026-66035-transport-etm.patch`.
 
 No Lorealis or DSSH code is included.
 
