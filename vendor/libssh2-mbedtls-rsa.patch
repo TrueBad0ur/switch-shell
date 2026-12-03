@@ -1,0 +1,38 @@
+diff --git a/src/mbedtls.c b/src/mbedtls.c
+index a66e36c..7289d52 100644
+--- a/src/mbedtls.c
++++ b/src/mbedtls.c
+@@ -707,6 +707,11 @@ gen_publickey_from_rsa(LIBSSH2_SESSION *session,
+ 
+     e_bytes = (uint32_t)mbedtls_mpi_size(&rsa->MBEDTLS_PRIVATE(E));
+     n_bytes = (uint32_t)mbedtls_mpi_size(&rsa->MBEDTLS_PRIVATE(N));
++    /* SSH mpints are signed; prepend zero when the high bit is set. */
++    if(mbedtls_mpi_bitlen(&rsa->MBEDTLS_PRIVATE(E)) % 8 == 0)
++        e_bytes++;
++    if(mbedtls_mpi_bitlen(&rsa->MBEDTLS_PRIVATE(N)) % 8 == 0)
++        n_bytes++;
+ 
+     /* Key form is "ssh-rsa" + e + n. */
+     len = 4 + 7 + 4 + e_bytes + 4 + n_bytes;
+@@ -727,10 +732,12 @@ gen_publickey_from_rsa(LIBSSH2_SESSION *session,
+     _libssh2_htonu32(p, e_bytes);
+     p += 4;
+     mbedtls_mpi_write_binary(&rsa->MBEDTLS_PRIVATE(E), p, e_bytes);
++    p += e_bytes;
+ 
+     _libssh2_htonu32(p, n_bytes);
+     p += 4;
+     mbedtls_mpi_write_binary(&rsa->MBEDTLS_PRIVATE(N), p, n_bytes);
++    p += n_bytes;
+ 
+     *keylen = (size_t)(p - key);
+     return key;
+@@ -746,7 +753,7 @@ _libssh2_mbedtls_pub_priv_key(LIBSSH2_SESSION *session,
+ {
+     unsigned char *key = NULL, *mth = NULL;
+     size_t keylen = 0, mthlen = 0;
+-    int ret;
++    int ret = 0;
+     mbedtls_rsa_context *rsa;
+ 
+     if(mbedtls_pk_get_type(pkey) != MBEDTLS_PK_RSA) {

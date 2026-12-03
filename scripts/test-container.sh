@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd /work
+cmake -S . -B build-tests -DCMAKE_BUILD_TYPE=Debug -DBUILD_HOST_SSH=ON
+cmake --build build-tests -j2
+ctest --test-dir build-tests -R '^profile$' --output-on-failure
+ctest --test-dir build-tests -R '^profile-sd$' --output-on-failure
+ctest --test-dir build-tests -R '^terminal$' --output-on-failure
+build-tests/ssh-thread-test cancel /tmp
+fixture=$(mktemp -d)
+trap 'kill "${sshd_pid:-}" "${proxy_pid:-}" 2>/dev/null || true; rm -rf "$fixture"' EXIT
+mkdir -p /run/sshd "$fixture/keys"
+id tester >/dev/null 2>&1 || useradd -m -s /bin/bash tester
+echo 'tester:test-password' | chpasswd
+ssh-keygen -q -t rsa -b 2048 -m PEM -N '' -f "$fixture/keys/id_rsa"
+ssh-keygen -q -t rsa -b 2048 -m PEM -N key-passphrase -f "$fixture/keys/id_rsa_encrypted"
+ssh-keygen -q -t rsa -b 2048 -N '' -f "$fixture/keys/id_rsa_openssh"
+cat "$fixture"/keys/*.pub > "$fixture/authorized_keys"
+chmod 755 "$fixture"
+cat > "$fixture/sshd_config" <<EOF
+LogLevel DEBUG3
+Port 2222
+ListenAddress 127.0.0.1
+HostKey /etc/ssh/ssh_host_rsa_key
+PidFile $fixture/sshd.pid
+AuthorizedKeysFile $fixture/authorized_keys
+StrictModes no
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM no
+PermitRootLogin no
+AllowUsers tester
+EOF
+/usr/sbin/sshd -D -e -f "$fixture/sshd_config" > "$fixture/sshd.log" 2>&1 &
+sshd_pid=$!
+python3 tests/http_proxy.py &
+proxy_pid=$!
+sleep 1
+for case in password known key encrypted key-openssh transfer proxy proxy-auth auth-failure proxy-failure cancel; do
+    build-tests/ssh-test "$case" "$fixture" || { tail -80 "$fixture/sshd.log"; exit 1; }
+done
+rm "$fixture/known_hosts"
+build-tests/ssh-test reject "$fixture"
+test ! -f "$fixture/known_hosts"
+printf '[127.0.0.1]:2222 ' > "$fixture/known_hosts"
+cat "$fixture/keys/id_rsa.pub" >> "$fixture/known_hosts"
+build-tests/ssh-test mismatch "$fixture"
