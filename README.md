@@ -1,4 +1,8 @@
-# Switch Shell
+<h1 align="center">Switch Shell</h1>
+
+<p align="center">
+  <img src="assets/icon.jpg" alt="Switch Shell icon" width="256" height="256">
+</p>
 
 **Why does this exist? Because we can :)**
 
