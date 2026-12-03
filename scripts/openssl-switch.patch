@@ -1,0 +1,63 @@
+--- a/providers/implementations/rands/seeding/rand_unix.c
++++ b/providers/implementations/rands/seeding/rand_unix.c
+@@ -20,6 +20,9 @@
+ #include "internal/dso.h"
+ #include "internal/nelem.h"
+ #include "prov/seeding.h"
++#ifdef __SWITCH__
++#include <switch.h>
++#endif
+ 
+ #ifndef OPENSSL_SYS_UEFI
+ #ifdef __linux
+@@ -627,7 +630,21 @@
+  */
+ size_t ossl_pool_acquire_entropy(RAND_POOL *pool)
+ {
+-#if defined(OPENSSL_RAND_SEED_NONE)
++#if defined(__SWITCH__)
++    size_t needed = ossl_rand_pool_bytes_needed(pool, 1);
++    unsigned char *buffer;
++    if (needed != 0) {
++        buffer = ossl_rand_pool_add_begin(pool, needed);
++        if (buffer == NULL)
++            return 0;
++        if (R_FAILED(csrngGetRandomBytes(buffer, needed))) {
++            ossl_rand_pool_add_end(pool, 0, 0);
++            return 0;
++        }
++        ossl_rand_pool_add_end(pool, needed, needed * 8);
++    }
++    return ossl_rand_pool_entropy_available(pool);
++#elif defined(OPENSSL_RAND_SEED_NONE)
+     return ossl_rand_pool_entropy_available(pool);
+ #else
+     size_t entropy_available = 0;
+--- a/crypto/uid.c
++++ b/crypto/uid.c
+@@ -10,7 +10,7 @@
+ #include <openssl/crypto.h>
+ #include <openssl/opensslconf.h>
+ 
+-#if defined(OPENSSL_SYS_WIN32) || defined(OPENSSL_SYS_VXWORKS) || defined(OPENSSL_SYS_UEFI) || defined(__wasi__)
++#if defined(__SWITCH__) || defined(OPENSSL_SYS_WIN32) || defined(OPENSSL_SYS_VXWORKS) || defined(OPENSSL_SYS_UEFI) || defined(__wasi__)
+ 
+ int OPENSSL_issetugid(void)
+ {
+--- a/crypto/mem.c
++++ b/crypto/mem.c
+@@ -251,12 +251,12 @@
+ 
+     /* Allow non-malloc() allocations as long as no malloc_impl is provided. */
+     if (malloc_impl == CRYPTO_malloc) {
+-#if defined(_BSD_SOURCE) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 200112L)
++#if !defined(__SWITCH__) && (defined(_BSD_SOURCE) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 200112L))
+         if (posix_memalign(&ret, alignment, num))
+             return NULL;
+         *freeptr = ret;
+         return ret;
+-#elif defined(_ISOC11_SOURCE)
++#elif !defined(__SWITCH__) && defined(_ISOC11_SOURCE)
+         ret = *freeptr = aligned_alloc(alignment, num);
+         return ret;
+ #endif

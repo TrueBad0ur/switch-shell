@@ -6,4 +6,10 @@ RUN /opt/devkitpro/pacman/bin/pacman -Syu --noconfirm \
     && diff -u /tmp/toolchain.lock /tmp/installed.lock \
     && /opt/devkitpro/pacman/bin/pacman -Scc --noconfirm
 
+COPY scripts/build-openssl.sh scripts/openssl-switch.patch /tmp/
+RUN bash /tmp/build-openssl.sh
+# The linux-aarch64 template advertises libdl even with no-dso; Horizon has no libdl.
+RUN sed -i 's/ -ldl//g' /opt/devkitpro/portlibs/switch/lib/pkgconfig/libcrypto.pc \
+    /opt/devkitpro/portlibs/switch/lib/pkgconfig/libssl.pc
+
 WORKDIR /work

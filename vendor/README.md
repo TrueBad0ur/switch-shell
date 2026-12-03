@@ -10,7 +10,16 @@ Vendored source versions:
   In `gen_publickey_from_rsa`, advance the output pointer past both mpints
   and add their leading sign bytes. Without this, deriving the public key
   produces a truncated/invalid SSH key blob.
-  The RSA key authentication integration test covers this path.
+  These historical mbedTLS fixes remain in the snapshot; the active build now
+  uses the OpenSSL backend, so this code is not used by the application.
   The applied changes are also recorded in `libssh2-mbedtls-rsa.patch`.
 
 No Lorealis or DSSH code is included.
+
+OpenSSL 3.5.10 LTS is downloaded and checksum-verified by
+`scripts/build-openssl.sh` during the SDK image build. It is not vendored here.
+`scripts/openssl-switch.patch` supplies entropy from the Switch CSRNG service,
+uses OpenSSL's portable aligned-allocation fallback, and disables Unix UID checks
+on Horizon (which has no Unix user IDs). The build disables dynamic modules,
+assembly, sockets, and unsupported system logging. Its Apache-2.0 license is
+embedded in the NRO alongside the other third-party notices.

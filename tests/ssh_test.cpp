@@ -23,9 +23,10 @@ int main(int argc, char** argv) {
         std::string mode = argv[1], dir = argv[2];
         SSH ssh; Profile p; p.host = "127.0.0.1"; p.port = 2222; p.user = "tester";
         std::string secret = "test-password";
-        if (mode == "key" || mode == "encrypted" || mode == "key-openssh") {
+        if (mode == "key" || mode == "encrypted" || mode == "key-openssh" || mode == "ed25519" || mode == "ed25519-encrypted") {
             p.key = mode == "key" ? "id_rsa" : (mode == "encrypted" ? "id_rsa_encrypted" : "id_rsa_openssh");
-            secret = mode == "encrypted" ? "key-passphrase" : "";
+            if (mode == "ed25519" || mode == "ed25519-encrypted") p.key = mode == "ed25519" ? "id_ed25519" : "id_ed25519_encrypted";
+            secret = (mode == "encrypted" || mode == "ed25519-encrypted") ? "key-passphrase" : "";
         }
         if (mode == "auth-failure") secret = "wrong-password";
         if (mode == "proxy" || mode == "proxy-auth" || mode == "proxy-failure" || mode == "cancel") {
@@ -51,7 +52,7 @@ int main(int argc, char** argv) {
                 }
                 return s == SSH::State::Connected || s == SSH::State::Error || s == SSH::State::Closed;
             },ssh);
-            bool failure = mode == "reject" || mode == "mismatch" || mode == "auth-failure" || mode == "proxy-failure" || mode == "key-openssh";
+            bool failure = mode == "reject" || mode == "mismatch" || mode == "auth-failure" || mode == "proxy-failure";
             if (failure) {
                 require(ssh.state() == SSH::State::Error,"Expected error: " + mode);
                 if (mode == "mismatch") require(ssh.message().find("HOST KEY CHANGED") != std::string::npos && !trustPrompts,"Changed key was not blocked");

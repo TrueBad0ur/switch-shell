@@ -1,7 +1,7 @@
 #include "ssh.hpp"
 #include "storage.hpp"
 #include <libssh2.h>
-#include <mbedtls/sha256.h>
+#include <libssh2_sftp.h>
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -18,6 +18,7 @@
 namespace shell {
 namespace {
 using Clock = std::chrono::steady_clock;
+std::mutex hostsMutex;
 void wipe(std::string& s) {
     volatile char* p = s.empty() ? nullptr : &s[0];
     for (size_t i = 0; i < s.size(); ++i) p[i] = 0;
@@ -71,10 +72,10 @@ void SSH::setState(State s, const std::string& m) {
 }
 SSH::State SSH::state() { std::lock_guard<std::mutex> lock(mutex_); return state_; }
 std::string SSH::message() { std::lock_guard<std::mutex> lock(mutex_); return message_; }
-void SSH::start(Profile p, std::string secret, std::string proxyPassword, std::string dir, int cols, int rows) {
+void SSH::start(Profile p, std::string secret, std::string proxyPassword, std::string dir, int cols, int rows, Mode mode) {
     stop();
     { std::lock_guard<std::mutex> lock(mutex_);
-      incoming_.clear(); outgoing_.clear(); approval_ = 0; cols_ = cols; rows_ = rows; }
+      incoming_.clear(); outgoing_.clear(); approval_ = 0; cols_ = cols; rows_ = rows; jobs_.clear(); files_ = {}; mode_ = mode; }
     cancel_ = false;
     setState(State::Connecting, "Connecting...");
     try {
@@ -98,6 +99,22 @@ std::string SSH::receive() {
     std::lock_guard<std::mutex> lock(mutex_); std::string data; data.swap(incoming_); return data;
 }
 void SSH::resize(int c, int r) { std::lock_guard<std::mutex> lock(mutex_); cols_ = c; rows_ = r; }
+void SSH::queue(Job job) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (files_.busy || state_ != State::Connected) return;
+    cancelFile_ = false; files_.busy = true; files_.error.clear(); files_.done = 0; files_.total = 0;
+    jobs_.push_back(std::move(job));
+}
+void SSH::list(const std::string& path) { queue({Job::List,path,"",false}); }
+void SSH::download(const std::string& remote, const std::string& local, bool overwrite) { queue({Job::Download,remote,local,overwrite}); }
+void SSH::upload(const std::string& local, const std::string& remote, bool overwrite) { queue({Job::Upload,remote,local,overwrite}); }
+void SSH::cancelFile() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!files_.busy) return;
+    cancelFile_ = true;
+    files_.status = "Cancelling... waiting for the current SFTP request";
+}
+SSH::Files SSH::files() { std::lock_guard<std::mutex> lock(mutex_); return files_; }
 void SSH::run(Profile p, std::string secret, std::string proxyPassword, std::string dir) {
     Secrets secrets{secret, proxyPassword};
     Connection connection;
@@ -177,11 +194,12 @@ void SSH::run(Profile p, std::string secret, std::string proxyPassword, std::str
         size_t keyLen = 0; int type = 0;
         const char* key = libssh2_session_hostkey(session, &keyLen, &type);
         if (!key) throw std::runtime_error("Missing server host key");
-        unsigned char digest[32];
-        if (mbedtls_sha256_ret(reinterpret_cast<const unsigned char*>(key), keyLen, digest, 0))
+        const char* digest = libssh2_hostkey_hash(session, LIBSSH2_HOSTKEY_HASH_SHA256);
+        if (!digest)
             throw std::runtime_error("SHA256 failed");
-        std::string fp = base64(std::string(reinterpret_cast<char*>(digest), 32));
+        std::string fp = base64(std::string(digest, 32));
         while (!fp.empty() && fp.back() == '=') fp.pop_back();
+        std::unique_lock<std::mutex> hostLock(hostsMutex);
         auto* hosts = libssh2_knownhost_init(session);
         if (!hosts) throw std::runtime_error("known_hosts allocation failed");
         std::unique_ptr<LIBSSH2_KNOWNHOSTS, decltype(&libssh2_knownhost_free)> hostList(hosts, libssh2_knownhost_free);
@@ -196,17 +214,29 @@ void SSH::run(Profile p, std::string secret, std::string proxyPassword, std::str
         if (known == LIBSSH2_KNOWNHOST_CHECK_MISMATCH) throw std::runtime_error("HOST KEY CHANGED! Verify server and update known_hosts on SD.");
         if (known == LIBSSH2_KNOWNHOST_CHECK_FAILURE) throw std::runtime_error("Host key check failed");
         if (known == LIBSSH2_KNOWNHOST_CHECK_NOTFOUND) {
+            hostLock.unlock();
             setState(State::Trust, p.host + ":" + std::to_string(p.port) + "\nSHA256:" + fp);
             { std::unique_lock<std::mutex> lock(mutex_);
               changed_.wait(lock, [&] { return approval_ || cancel_; });
               if (cancel_ || approval_ != 1) throw std::runtime_error("Server key not accepted"); }
+            hostLock.lock();
+            // Another tab may have saved a different host while this prompt was open.
+            hostList.reset(libssh2_knownhost_init(session)); hosts = hostList.get();
+            if (!hosts) throw std::runtime_error("known_hosts allocation failed");
+            { std::ifstream existing(knownPath);
+              if (existing.good() && libssh2_knownhost_readfile(hosts, knownPath.c_str(), LIBSSH2_KNOWNHOST_FILE_OPENSSH) < 0)
+                  throw std::runtime_error("Cannot parse known_hosts"); }
+            int current = libssh2_knownhost_checkp(hosts, p.host.c_str(), p.port, key, keyLen, mask, &match);
+            if (current == LIBSSH2_KNOWNHOST_CHECK_MISMATCH || current == LIBSSH2_KNOWNHOST_CHECK_FAILURE)
+                throw std::runtime_error("Server key changed while awaiting confirmation");
             std::string name = p.port == 22 ? p.host : "[" + p.host + "]:" + std::to_string(p.port);
-            if (libssh2_knownhost_addc(hosts, name.c_str(), nullptr, key, keyLen, nullptr, 0, mask, nullptr))
+            if (current != LIBSSH2_KNOWNHOST_CHECK_MATCH && libssh2_knownhost_addc(hosts, name.c_str(), nullptr, key, keyLen, nullptr, 0, mask, nullptr))
                 throw std::runtime_error("Cannot add server key");
             auto temp = knownPath + ".tmp";
             if (libssh2_knownhost_writefile(hosts, temp.c_str(), LIBSSH2_KNOWNHOST_FILE_OPENSSH) || !replaceFile(temp, knownPath))
                 throw std::runtime_error("Cannot save known_hosts: " + std::string(std::strerror(errno)));
         }
+        hostLock.unlock();
         deadline = Clock::now() + std::chrono::seconds(30);
         setState(State::Connecting, "Authenticating...");
         if (p.key.empty()) {
@@ -216,6 +246,12 @@ void SSH::run(Profile p, std::string secret, std::string proxyPassword, std::str
             retry([&] { return libssh2_userauth_publickey_fromfile(session, p.user.c_str(), nullptr, keyPath.c_str(), secret.c_str()); }, "Key authentication failed (check key format / passphrase)");
         }
         wipe(secret);
+        if (mode_ == Mode::Files) {
+            setState(State::Connecting, "Opening SFTP...");
+            runFiles(session, fd);
+            setState(State::Closed, "SFTP closed");
+            return;
+        }
         while (!(connection.channel = libssh2_channel_open_session(session))) {
             if (libssh2_session_last_errno(session) != LIBSSH2_ERROR_EAGAIN) throw std::runtime_error(sessionError(session, "Open channel failed"));
             waitSSH();

@@ -44,6 +44,7 @@ std::vector<Profile> loadProfiles(const std::string& path) {
         else if (k == "host") p.host = v;
         else if (k == "user") p.user = v;
         else if (k == "key") p.key = v;
+        else if (k == "key_no_passphrase") p.noPassphrase = v == "1";
         else if (k == "port") p.port = validPort(v) ? std::stoi(v) : 0;
         else if (k == "proxy_host") p.proxyHost = v;
         else if (k == "proxy_port") p.proxyPort = validPort(v) ? std::stoi(v) : 0;
@@ -66,6 +67,7 @@ bool saveProfiles(const std::string& path, const std::vector<Profile>& profiles)
     for (const auto& p : profiles) {
         f << "[server]\nname=" << clean(p.name) << "\nhost=" << clean(p.host)
           << "\nport=" << p.port << "\nuser=" << clean(p.user) << "\nkey=" << clean(p.key)
+          << "\nkey_no_passphrase=" << (p.noPassphrase ? 1 : 0)
           << "\nproxy_host=" << clean(p.proxyHost) << "\nproxy_port=" << p.proxyPort
           << "\nproxy_user=" << clean(p.proxyUser) << "\n\n";
     }

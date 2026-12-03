@@ -1,5 +1,5 @@
 /build*/
-./dist/
+/dist/
 /CMakeFiles/
 /CMakeCache.txt
 /cmake_install.cmake
@@ -19,7 +19,6 @@
 Thumbs.db
 *.log
 *.nro
-!/dist/switch-shell.nro
 *.elf
 *.nacp
 *.nso

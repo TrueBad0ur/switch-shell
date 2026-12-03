@@ -40,11 +40,13 @@ int main() {
     assert(saveProfiles(path, {p}));
     assert(loadProfiles(path)[0].key.empty());
     p.key = "id_rsa";
+    p.noPassphrase = true;
     assert(saveProfiles(path, {p}));
     auto loaded = loadProfiles(path);
     assert(loaded.size() == 1 && loaded[0].host == "::1" && loaded[0].key == "id_rsa");
+    assert(loaded[0].noPassphrase);
     std::ifstream file(path); std::string content((std::istreambuf_iterator<char>(file)), {});
-    assert(content.find("pass") == std::string::npos);
+    assert(content.find("\npassword=") == std::string::npos && content.find("\npassphrase=") == std::string::npos);
     file.close();
     p.name = "Edited";
     assert(saveProfiles(path, {p}));

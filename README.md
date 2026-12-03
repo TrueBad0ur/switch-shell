@@ -1,7 +1,9 @@
 # Switch Shell
 
+**Why does this exist? Because we can :)**
+
 A native SSH terminal for Nintendo Switch homebrew, designed for handheld use.
-Connect to your servers using a password or an RSA private key, type with the
+Connect to your servers using a password or an SSH private key, type with the
 on-screen keyboard, and optionally route a connection through an HTTP proxy.
 
 ![SSH terminal running on Switch](docs/screenshots/terminal.png)
@@ -9,7 +11,11 @@ on-screen keyboard, and optionally route a connection through an HTTP proxy.
 ## Features
 
 - Saved connection profiles with hostname/IP, SSH port, username, and authentication method.
-- Password authentication or RSA PEM private keys, including encrypted keys.
+- Password authentication or RSA/Ed25519 OpenSSH keys, including encrypted keys.
+- Up to eight independent terminal sessions with a touch tab bar.
+- Per-session font zoom (12–36 px), with the latest size remembered for new sessions.
+- Frozen-viewport touch selection and an in-app clipboard shared between sessions.
+- Two-pane SFTP browsing, uploads/downloads, progress, cancellation, and safe overwrite prompts.
 - Private-key picker for files on the SD card.
 - Optional HTTP CONNECT proxy with Basic authentication.
 - SHA-256 server fingerprints, first-use confirmation, and `known_hosts` verification.
@@ -18,8 +24,9 @@ on-screen keyboard, and optionally route a connection through an HTTP proxy.
 - UTF-8 terminal, 256 colors, true color, alternate screen, PTY resizing, and 2,000 lines of scrollback.
 - One `.nro` with embedded fonts and resources; user data stays on the SD card.
 
-Tested by the project owner on a Switch Lite running Horizon 21.2.0.
-Other hardware and firmware combinations have not been verified.
+Version 0.2.0 was tested by the project owner on a Switch Lite running Horizon 21.2.0.
+The screenshots show its updated interface. Version 0.2.1 adds clearer clipboard and
+SFTP cancellation feedback.
 
 ## Screenshots
 
@@ -33,9 +40,10 @@ Other hardware and firmware combinations have not been verified.
 
 ## Installation
 
-Download the ready-to-use [switch-shell.nro](dist/switch-shell.nro?raw=true)
-directly from this repository. No build is required. The `dist/` directory also
-contains [SHA-256 checksums](dist/SHA256SUMS) and [build information](dist/build-info.txt).
+Download `switch-shell.nro` from [Releases](https://github.com/TrueBad0ur/switch-shell/releases)
+when a release is published. Release assets can also include `SHA256SUMS` and
+`build-info.txt`. The `dist/` directory is an ignored local build output and is
+not committed to the repository.
 
 Copy `switch-shell.nro` to `/switch/` on your SD card and launch it from hbmenu.
 For title takeover, hold R while launching a game to open hbmenu with application memory.
@@ -46,6 +54,8 @@ For title takeover, hold R while launching a game to open hbmenu with applicatio
 └── switch-shell/
     ├── profiles.ini
     ├── known_hosts
+    ├── settings.ini
+    ├── downloads/
     └── keys/
         └── server_rsa
 ```
@@ -54,7 +64,9 @@ The application creates its data directories. Copy your private key into `keys/`
 before selecting it in a profile. Keys are never embedded in the NRO. Updating the
 application only requires replacing the NRO; keep the data directory.
 
-Passwords and key passphrases are requested when connecting and are not saved to disk.
+Passwords and key passphrases are not saved to disk. While a tab is open, its credentials
+remain in memory so its independent SFTP connection can authenticate without another prompt.
+Closing the tab clears those credential buffers.
 Profile changes and deletion do not modify key files.
 
 ## Add a connection
@@ -68,8 +80,10 @@ Profile changes and deletion do not modify key files.
    host, port, and optional login.
 6. Select **Save profile**, then select the saved connection.
 
-Leave the passphrase field empty for an unencrypted key. X edits a profile;
-Y deletes it after confirmation.
+For an unencrypted key, set **Key passphrase** to **None**. Confirming an empty
+passphrase when connecting also saves that choice, so future connections skip the prompt.
+Set it back to **Ask** to request a passphrase again. Choosing a different key resets this setting.
+X edits a profile; Y deletes it after confirmation.
 
 On the first connection, compare the displayed SHA-256 fingerprint with the server
 before accepting it. A changed server key blocks the connection. To display the
@@ -83,32 +97,67 @@ done
 
 ## SSH keys
 
-This build supports RSA private keys in PEM format, starting with:
+Version 0.2.0 uses OpenSSL and accepts ordinary RSA and Ed25519 OpenSSH private
+keys, with or without a passphrase. Existing RSA PEM keys continue to work; no
+conversion is required for OpenSSH keys.
 
-```text
------BEGIN RSA PRIVATE KEY-----
-```
+Copy the private file (for example `id_ed25519` or `id_rsa`) into
+`/switch/switch-shell/keys/`. A line beginning with `ssh-rsa AAAA…` or
+`ssh-ed25519 AAAA…` is a public key; the matching private file belongs on the SD card.
 
-A line beginning with `ssh-rsa AAAA…` is a public key. Install that public key in
-`~/.ssh/authorized_keys` on the server; put the matching **private** key on the SD card.
-
-To convert an existing RSA private key, make a copy first:
-
-```sh
-cp ~/.ssh/id_rsa ~/.ssh/switch_shell_rsa
-ssh-keygen -p -m PEM -f ~/.ssh/switch_shell_rsa
-```
-
-The public key remains the same. Alternatively, generate a separate key:
+To generate a separate key on your computer and install its public part:
 
 ```sh
-ssh-keygen -t rsa -b 3072 -m PEM -f ~/.ssh/switch_shell_rsa
-ssh-copy-id -i ~/.ssh/switch_shell_rsa.pub user@server.example
+ssh-keygen -t ed25519 -f ~/.ssh/switch_shell_ed25519
+ssh-copy-id -i ~/.ssh/switch_shell_ed25519.pub user@server.example
 ```
 
 RSA authentication uses RSA-SHA2 signatures; enabling legacy `ssh-rsa` signatures
-on the server is not required. Ed25519, hardware-backed keys, SSH agents,
-keyboard-interactive authentication, and OpenSSH-format private keys are not supported.
+on the server is not required. Hardware-backed keys, SSH agents, and
+keyboard-interactive authentication are not supported.
+
+## Sessions, zoom, and clipboard
+
+- **Servers** returns to the profile list without disconnecting existing tabs.
+  Select a server again to open another session; tap a tab at the top to switch.
+  From the profile list, tap the live-session banner or press − to resume.
+- **A− / A+** decreases/increases the active terminal font size. Its PTY dimensions
+  change accordingly. Other tabs keep their own size. The last chosen size is saved
+  for the next launch and new tabs.
+- **Select** freezes the visible viewport while SSH output continues to be processed
+  in the background. Drag across the text and tap **Copy**: the button briefly shows
+  **Copied**, and live output resumes automatically. **Done** exits without copying.
+  Scroll to older output before entering Select mode.
+- **Paste** previews the in-app clipboard before sending it to the active session.
+  Bracketed paste is used when the remote application enables it. The clipboard
+  stays in memory and works across tabs; it is not an operating-system clipboard.
+- **Close** or − closes only the active tab after confirmation. Other tabs keep running.
+
+## SFTP
+
+Tap **Files** in a connected terminal. SFTP uses an independent SSH connection to
+that profile, including the same HTTP proxy and host-key verification. Transfers do
+not block the shell or other tabs. The server must provide an SFTP subsystem.
+
+The left pane browses the SD card (initially `downloads/`); the right pane browses the
+remote account's home directory. Tap a row to select it; tap an already selected
+directory again to open it. Use **Local up** / **Remote up** to navigate parents.
+
+**Download selected** copies the selected remote file to the current local directory.
+**Upload selected** copies the selected local file to the current remote directory.
+Existing destinations require confirmation. Transfers use unique temporary files and
+replace the destination only after completion. Safe remote overwrite requires the
+OpenSSH `posix-rename` extension; a server without it returns an error instead.
+
+**Cancel operation** is enabled only while an SFTP operation is running. It shows
+**Cancelling...** until the current protocol request is drained. A broken
+network may delay cancellation until timeout. **Refresh** reloads the listings or
+reconnects a failed file connection. **Terminal** / B returns to the shell while an
+ongoing transfer continues in the background.
+
+In Files: A opens a directory, X transfers the selected file, Y switches the active
+pane, L/R navigate local/remote parents, and B returns to the terminal. File transfers
+are single-file operations; recursive directory transfer and remote delete are not included.
 
 ## Controls
 
@@ -132,7 +181,8 @@ a pending DNS lookup may need to reach its system timeout before cancellation co
 
 ## Limitations
 
-- One active SSH session; no automatic reconnect, SFTP, jump hosts, or port forwarding.
+- At most eight terminal tabs; no automatic shell reconnect, jump hosts, or port forwarding.
+- Custom controller button bindings are deferred to a separate update.
 - HTTP proxies must support CONNECT to the SSH port. Basic authentication is supported;
   HTTPS proxies, SOCKS, and NTLM are not. The SSH session inside the tunnel is encrypted,
   but the connection to the HTTP proxy itself does not use TLS.
@@ -146,6 +196,8 @@ a pending DNS lookup may need to reach its system timeout before cancellation co
 Requirements: Docker, a Linux x86-64 build machine, and enough disk space for the
 SDK image. Application compilation uses two jobs. The Dockerfile updates the
 pinned devkitPro base image and checks the resulting SDK against `toolchain.lock`.
+It also builds a SHA-256-pinned OpenSSL 3.5.10 LTS with a small Switch platform patch
+using the system CSRNG for entropy. This initial SDK build takes longer than application builds.
 
 ```sh
 docker build -t switch-shell-sdk:local .
@@ -188,7 +240,9 @@ SSH configuration is untouched. Test credentials and keys are generated fixtures
 Checks cover profile updates under Switch-style rename semantics, rollback and
 recovery, UTF-8 and terminal sequences, unsupported thread detachment, password/RSA
 authentication, encrypted keys, host-key trust/mismatch/rejection, PTY resizing,
-128 KiB transfer integrity, HTTP proxy authentication, and cancellation.
+128 KiB transfer integrity, HTTP proxy authentication, and cancellation. Additional checks
+cover wide-character selection, bracketed paste, OpenSSH/Ed25519 keys, concurrent
+terminal sessions, binary SFTP roundtrips, no-clobber/overwrite, and cancellation recovery.
 Host tests do not replace testing the NRO on an actual Switch.
 
 ## Dependencies
@@ -203,10 +257,10 @@ In particular, this project uses the SDL2 API; it does not claim SDL3 compatibil
 | devkitA64 | r30 | [devkitPro](https://devkitpro.org/) |
 | GCC / binutils | 16.1.0 / 2.46.0 | devkitPro packages |
 | libnx | 4.12.0 | [Releases](https://github.com/switchbrew/libnx/releases) |
-| libssh2 | 1.11.1 + local RSA fixes | [Releases](https://github.com/libssh2/libssh2/releases) |
+| libssh2 | 1.11.1, OpenSSL backend | [Releases](https://github.com/libssh2/libssh2/releases) |
 | libvterm | 0.3.3 | [Tags](https://github.com/neovim/libvterm/tags) |
 | SDL2 / SDL2_ttf | 2.28.5 / 2.22.0 | devkitPro Switch ports |
-| mbedTLS | 2.28.10 | devkitPro Switch port |
+| OpenSSL | 3.5.10 LTS + Switch platform patch | [Release](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10) |
 | FreeType / HarfBuzz | 2.13.3 / 10.0.1 | devkitPro Switch ports |
 | libpng / zlib / bzip2 | 1.6.48 / 1.3.1 / 1.0.8 | devkitPro Switch ports |
 | Mesa | 20.1.0 | devkitPro Switch port |
@@ -214,6 +268,10 @@ In particular, this project uses the SDL2 API; it does not claim SDL3 compatibil
 Full package revisions are recorded in `toolchain.lock` and build metadata.
 Vendored source revisions and the libssh2 patch are documented in
 [vendor/README.md](vendor/README.md).
+
+## TODO
+
+- [ ] Customizable button bindings.
 
 ## License
 

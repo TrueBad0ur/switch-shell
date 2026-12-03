@@ -6,6 +6,7 @@ namespace shell {
 struct Profile {
     std::string name = "New server", host, user, key;
     int port = 22;
+    bool noPassphrase = false;
     std::string proxyHost, proxyUser;
     int proxyPort = 8080;
 };

@@ -1,3 +1,6 @@
 **
 !Dockerfile
 !toolchain.lock
+!scripts/
+!scripts/build-openssl.sh
+!scripts/openssl-switch.patch

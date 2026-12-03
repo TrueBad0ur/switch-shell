@@ -8,6 +8,7 @@
 #include <vector>
 
 namespace shell {
+inline std::string utf8(uint32_t c);
 class Terminal {
 public:
     VTerm* vt;
@@ -58,6 +59,31 @@ public:
     void key(VTermKey k, VTermModifier mod = VTERM_MOD_NONE) { offset = 0; vterm_keyboard_key(vt, k, mod); }
     void character(uint32_t c, VTermModifier mod = VTERM_MOD_NONE) { offset = 0; vterm_keyboard_unichar(vt, c, mod); }
     void scroll(int lines) { offset = std::clamp(offset + lines, 0, int(history.size())); }
+    std::string selection(VTermPos a, VTermPos b, const std::vector<VTermScreenCell>* snapshot = nullptr) {
+        a.row = std::clamp(a.row, 0, rows-1); b.row = std::clamp(b.row, 0, rows-1);
+        a.col = std::clamp(a.col, 0, cols-1); b.col = std::clamp(b.col, 0, cols-1);
+        if (vterm_pos_cmp(a,b) > 0) std::swap(a,b);
+        std::string result;
+        for (int r = a.row; r <= b.row; ++r) {
+            std::string line;
+            for (int c = r == a.row ? a.col : 0; c <= (r == b.row ? b.col : cols-1); ++c) {
+                auto item = snapshot ? (*snapshot)[r*cols+c] : cell(r,c);
+                if (item.width == 0 || item.chars[0] == UINT32_MAX) continue;
+                if (!item.chars[0]) line += ' ';
+                else for (auto cp : item.chars) { if (!cp) break; line += utf8(cp); }
+            }
+            while (!line.empty() && line.back() == ' ') line.pop_back();
+            if (r != a.row) result += '\n';
+            result += line;
+        }
+        return result;
+    }
+    void paste(const std::string& value) {
+        offset = 0;
+        vterm_keyboard_start_paste(vt);
+        if (output) output(value);
+        vterm_keyboard_end_paste(vt);
+    }
     VTermScreenCell cell(int r, int c) {
         VTermScreenCell result{};
         int index = int(history.size()) - offset + r;
