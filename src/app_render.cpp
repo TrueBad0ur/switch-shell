@@ -48,7 +48,11 @@ void App::drawFiles() {
     } else if (overwrite) {
         modal("Replace existing file?", overwrite->download ? overwrite->local : overwrite->remote, "A: Replace", "B: Cancel");
     } else if (state == SSH::State::Trust) {
-        modal("Verify server key", current.files.message(), "A: Trust and save", "B: Reject");
+        const bool changed = current.files.hostKeyChanged();
+        modal(changed ? "Server key changed" : "Verify server key",
+            current.files.message()+(changed ? "\nCompare the new fingerprint with your server before replacing the saved key."
+            : "\nCompare this fingerprint with your server before accepting."),
+            changed ? "A: Update and continue" : "A: Trust and save", "B: Reject");
     } else if (state != SSH::State::Connected) {
         modal("SFTP", current.files.message()+"\nUse Refresh to reconnect, or B to return to the terminal.", "", "B: Terminal");
     }
@@ -83,7 +87,11 @@ void App::drawTerminal() {
     drawTerminalCells();
     drawKeyboard();
     if (state == SSH::State::Trust) {
-        modal("Verify server key", ssh().message()+"\nCompare this fingerprint with your server before accepting.", "A: Trust and save", "B: Reject");
+        const bool changed = ssh().hostKeyChanged();
+        modal(changed ? "Server key changed" : "Verify server key",
+            ssh().message()+(changed ? "\nCompare the new fingerprint with your server before replacing the saved key."
+            : "\nCompare this fingerprint with your server before accepting."),
+            changed ? "A: Update and continue" : "A: Trust and save", "B: Reject");
     } else if (confirmClose) {
         modal("Close this session?", "Other sessions will remain connected.", "A: Close session", "B: Keep session");
     } else if (confirmPaste) {

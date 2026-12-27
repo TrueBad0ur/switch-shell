@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(switch-shell VERSION 0.2.2 LANGUAGES C CXX)
+project(switch-shell VERSION 0.2.4 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 file(GLOB VTERM_SOURCES CONFIGURE_DEPENDS vendor/libvterm/src/*.c)

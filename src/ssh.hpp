@@ -46,6 +46,7 @@ public:
     void resize(int cols, int rows);
     State state();
     std::string message();
+    bool hostKeyChanged();
     void list(const std::string& path);
     void download(const std::string& remote, const std::string& local, bool overwrite = false);
     void upload(const std::string& local, const std::string& remote, bool overwrite);
@@ -85,6 +86,7 @@ private:
     State state_ = State::Idle;
     std::string message_, incoming_, outgoing_;
     int approval_ = 0, cols_ = 80, rows_ = 24;
+    bool keyChanged_ = false;
     void setState(State value, const std::string& message);
     void run(Options options);
 };

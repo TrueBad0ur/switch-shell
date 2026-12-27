@@ -109,21 +109,30 @@ public:
             throw std::runtime_error("Cannot access known_hosts: " + std::string(std::strerror(errno)));
         }
     }
-    int check(const Profile& profile, const HostKey& key) {
-        libssh2_knownhost* match = nullptr;
+    int check(const Profile& profile, const HostKey& key, libssh2_knownhost** matched = nullptr) {
         int result = libssh2_knownhost_checkp(hosts_.get(), profile.host.c_str(), profile.port,
-        key.data, key.length, key.mask, &match);
-        if (result == LIBSSH2_KNOWNHOST_CHECK_MISMATCH) {
-            throw std::runtime_error("HOST KEY CHANGED! Verify server and update known_hosts on SD.");
-        }
+        key.data, key.length, key.mask, matched);
         if (result == LIBSSH2_KNOWNHOST_CHECK_FAILURE) {
             throw std::runtime_error("Host key check failed");
         }
         return result;
     }
-    void save(const Profile& profile, const HostKey& key) {
+    void save(const Profile& profile, const HostKey& key, bool replace) {
         if (check(profile, key) == LIBSSH2_KNOWNHOST_CHECK_MATCH) {
             return;
+        }
+        if (replace) {
+            libssh2_knownhost* entry = nullptr;
+            while (check(profile, key, &entry) == LIBSSH2_KNOWNHOST_CHECK_MISMATCH) {
+                if (libssh2_knownhost_del(hosts_.get(), entry)) {
+                    throw std::runtime_error("Cannot replace server key");
+                }
+            }
+            if (check(profile, key) == LIBSSH2_KNOWNHOST_CHECK_MATCH) {
+                return;
+            }
+        } else if (check(profile, key) == LIBSSH2_KNOWNHOST_CHECK_MISMATCH) {
+            throw std::runtime_error("Server key changed while verifying; try again");
         }
         const std::string name = profile.port == 22 ? profile.host : "[" + profile.host + "]:" + std::to_string(profile.port);
         if (libssh2_knownhost_addc(hosts_.get(), name.c_str(), nullptr, key.data, key.length, nullptr, 0, key.mask, nullptr)) {
@@ -201,6 +210,10 @@ std::string SSH::message() {
     std::lock_guard<std::mutex> lock(mutex_);
     return message_;
 }
+bool SSH::hostKeyChanged() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return keyChanged_;
+}
 void SSH::start(Options options) {
     stop();
     {
@@ -208,6 +221,7 @@ void SSH::start(Options options) {
         incoming_.clear();
         outgoing_.clear();
         approval_ = 0;
+        keyChanged_ = false;
         cols_ = options.cols;
         rows_ = options.rows;
         jobs_.clear();
@@ -377,11 +391,21 @@ void SSH::verifyHost(Connection& connection, const Profile& profile, const std::
     const auto key = hostKey(connection.session);
     std::unique_lock<std::mutex> hostLock(hostsMutex);
     KnownHosts hosts(connection.session, directory + "/known_hosts");
-    if (hosts.check(profile, key) == LIBSSH2_KNOWNHOST_CHECK_MATCH) {
+    const int check = hosts.check(profile, key);
+    if (check == LIBSSH2_KNOWNHOST_CHECK_MATCH) {
         return;
     }
+    const bool changed = check == LIBSSH2_KNOWNHOST_CHECK_MISMATCH;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        keyChanged_ = changed;
+    }
     hostLock.unlock();
-    setState(State::Trust, profile.host + ":" + std::to_string(profile.port) + "\nSHA256:" + key.fingerprint);
+    std::string prompt = profile.host + ":" + std::to_string(profile.port) + "\nSHA256:" + key.fingerprint;
+    if (changed) {
+        prompt = "HOST KEY CHANGED! Verify server and update known_hosts on SD.\n" + prompt;
+    }
+    setState(State::Trust, prompt);
     {
         std::unique_lock<std::mutex> lock(mutex_);
         changed_.wait(lock, [&] {
@@ -395,7 +419,7 @@ void SSH::verifyHost(Connection& connection, const Profile& profile, const std::
     // Another tab may have saved a different host while this prompt was open.
     // Reload and recheck under the same lock before updating the file.
     hosts.reload();
-    hosts.save(profile, key);
+    hosts.save(profile, key, changed);
 }
 void SSH::authenticate(Connection& connection, const Options& options) {
     const auto& p = options.profile;

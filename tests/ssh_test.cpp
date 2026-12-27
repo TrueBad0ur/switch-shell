@@ -43,23 +43,28 @@ int main(int argc, char** argv) {
             require(Clock::now()-start < std::chrono::seconds(2),"Cancellation blocked");
         } else {
             int trustPrompts = 0;
+            const bool changedKey = mode == "mismatch" || mode == "mismatch-reject";
+            const bool acceptTrust = mode != "reject" && mode != "mismatch-reject";
             until([&] {
                 auto s = ssh.state();
                 if (s == SSH::State::Trust) {
                     ++trustPrompts;
                     require(ssh.message().find("SHA256:") != std::string::npos,"No SHA256 fingerprint");
-                    ssh.trust(mode != "reject");
+                    require(ssh.hostKeyChanged() == changedKey,"Wrong host key change flag: " + mode);
+                    if (changedKey) require(ssh.message().find("HOST KEY CHANGED") != std::string::npos,"No host key change warning");
+                    ssh.trust(acceptTrust);
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
                 }
                 return s == SSH::State::Connected || s == SSH::State::Error || s == SSH::State::Closed;
             },ssh);
-            bool failure = mode == "reject" || mode == "mismatch" || mode == "auth-failure" || mode == "proxy-failure";
+            bool failure = mode == "reject" || mode == "mismatch-reject" || mode == "auth-failure" || mode == "proxy-failure";
             if (failure) {
                 require(ssh.state() == SSH::State::Error,"Expected error: " + mode);
-                if (mode == "mismatch") require(ssh.message().find("HOST KEY CHANGED") != std::string::npos && !trustPrompts,"Changed key was not blocked");
+                if (mode == "reject" || mode == "mismatch-reject") require(ssh.message().find("not accepted") != std::string::npos,"Missing rejection error");
             } else {
                 require(ssh.state() == SSH::State::Connected,"Connect failed: " + ssh.message());
                 if (mode == "known") require(trustPrompts == 0,"Known host prompted again");
+                if (changedKey) require(trustPrompts == 1,"Changed key did not prompt exactly once");
                 require(!ssh.send(std::string(1024 * 1024 + 1, 'x')), "Oversized input accepted");
                 std::string output;
                 ssh.send("printf '\\123\\127\\111\\124\\103\\110\\137\\117\\113\\n'\r");

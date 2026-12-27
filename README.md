@@ -32,6 +32,8 @@ Version 0.2.0 was tested by the project owner on a Switch Lite running Horizon 2
 The screenshots show its updated interface. Version 0.2.1 adds clearer clipboard and
 SFTP cancellation feedback. Version 0.2.2 hardens terminal parsing and input
 handling, separates UI and network responsibilities, and adds a custom hbmenu icon.
+Version 0.2.3 fixes CVE-2026-66035 in libssh2. Version 0.2.4 allows updating a
+changed server host key after confirming its new SHA-256 fingerprint.
 
 ## Screenshots
 
@@ -91,8 +93,9 @@ Set it back to **Ask** to request a passphrase again. Choosing a different key r
 X edits a profile; Y deletes it after confirmation.
 
 On the first connection, compare the displayed SHA-256 fingerprint with the server
-before accepting it. A changed server key blocks the connection. To display the
-server's fingerprints, run this on the server:
+before accepting it. If a saved server key changed, compare the new fingerprint
+and choose **Update and continue** to replace the saved key, or **Reject** to
+cancel. To display the server's fingerprints, run this on the server:
 
 ```sh
 for key in /etc/ssh/ssh_host_*_key.pub; do
